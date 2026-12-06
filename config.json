@@ -1,0 +1,15 @@
+{
+  "gesperrt": false,
+  "nachricht": {
+    "de": "Govori mađarski ist im Moment nicht verfügbar. Bitte versuche es später noch einmal.",
+    "en": "Govori mađarski is currently unavailable. Please try again later.",
+    "sr": "Govori mađarski trenutno nije dostupna. Pokušaj ponovo kasnije."
+  },
+  "mindestVersion": 1,
+  "updateNachricht": {
+    "de": "Bitte installiere die neueste Version von Govori mađarski.",
+    "en": "Please install the latest version of Govori mađarski.",
+    "sr": "Instaliraj najnoviju verziju aplikacije Govori mađarski."
+  },
+  "updateLink": ""
+}
