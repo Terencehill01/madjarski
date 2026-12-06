@@ -466,7 +466,7 @@ function gateScreen(kind, cfg = {}) {
 // Jeder Tester bekommt einen eigenen Link (…/madjarski/?c=ABCD-1234). Der Code gilt nur auf wenigen Geräten
 // und kann von Andreas einzeln gesperrt werden. Gemeldet werden nur: App-Start, erledigte Lernschritte, Testergebnisse.
 // Leer lassen = Beta-Schutz aus.
-const BETA_URL = ""; // Beta-Server für die Ungarisch-App kommt später (eigener Worker)
+const BETA_URL = "https://madjarski-beta.pricaj-srpski.workers.dev"; // eigener Beta-Server (nicht srpski-beta!)
 const DEVICE = (() => { try { let d = localStorage.getItem("madjarski_dev"); if (!d) { d = (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2)); localStorage.setItem("madjarski_dev", d); } return d; } catch (e) { return "nodevice"; } })();
 const PLATFORM = NATIVE ? "Android-App" : IS_IOS ? "iPhone" : /Android/i.test(navigator.userAgent) ? "Android-Web" : "Računar";
 function betaCode() {
@@ -588,8 +588,9 @@ function iosMicTip() {
 // iPhone: Push gibt es nur für Apps auf dem Home-Bildschirm. Die haben einen eigenen Speicher – deshalb „Umzug“:
 // Safari hinterlegt Fortschritt + Freigabe 2 Std. auf dem Server, die Home-Bildschirm-App übernimmt beides nach Code-Eingabe.
 const VAPID_PUB = "BI-ww4V_5gIj_Jsq--rIcQ8vBwv4KoDGYEuQa_bXNA7Efj5ZY5LrpiweQVZ4GYoJ8b9g-LClkS0bf1ifw217BnQ";
-const PUSH_OK = !NATIVE && !!BETA_URL && window.isSecureContext && "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
-const pushNeedsHome = () => IS_IOS && !NATIVE && !!BETA_URL && navigator.standalone !== true;
+const PUSH_OK = false && !NATIVE && !!BETA_URL &&   // Erinnerungen erst mit eigenem VAPID-Schlüssel
+  window.isSecureContext && "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+const pushNeedsHome = () => PUSH_OK && IS_IOS && !NATIVE && !!BETA_URL && navigator.standalone !== true;
 const pushPossible = () => !!S.code && (PUSH_OK || pushNeedsHome());
 const b64key = s => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((s.length + 3) % 4)), c => c.charCodeAt(0));
 const betaPost = (path, extra) => fetch(BETA_URL + path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(Object.assign({ code: S.code, device: DEVICE }, extra)) });
@@ -753,7 +754,8 @@ function route() {
     CUR_VOICE = voiceOf(partnerOf(m.id));
     const view = { learn: viewLearn, quiz: viewQuiz, speak: viewSpeak, dialog: viewDialog }[p[2]] || viewModule;
     app.append(view(m));
-  } else if (p[0] === "free") app.append(viewFree());
+  } else if (p[0] === "prep") app.append(viewPrep(p[1], p[2]));
+  else if (p[0] === "free") app.append(viewFree());
   else if (p[0] === "settings") app.append(viewSettings());
   else app.append(viewHome());
 }
@@ -834,7 +836,9 @@ function viewHome() {
     h("div", { class: "pm-row" }, h("span", null, "Stanica " + (curIdx + 1) + " od " + MODULES.length), h("span", null, pct + " % završeno")),
     h("div", { class: "pm-bar" }, h("div", { style: "width:" + Math.max(pct, 2) + "%" }))));
 
-  wrap.append(card, h("h2", { class: "sec path-title" }, "Tvoj put učenja"));
+  wrap.append(card, h("button", { class: "prep-entry", onclick: () => go("#/prep") },
+    h("span", { class: "sr-ico" }, ico("shield", 22)), h("span", { class: "sr-txt" }, h("b", null, PT.hub), h("small", null, PT.hubSub)), h("span", { class: "cu-go" }, ico("next", 20))),
+    h("h2", { class: "sec path-title" }, "Tvoj put učenja"));
 
   // Lernweg: erledigte Module schmal mit Häkchen · aktuelles Modul groß mit Bild · kommende schmal (das nächste mit Bild-Vorschau)
   const path = h("div", { class: "path" });
@@ -1174,7 +1178,8 @@ function viewQuiz(m) {
         let extra = null;
         if (!exact && loose) extra = "Pazi na akcente (á, é, ő, ű …).";
         else if (!exact && close) extra = "Mala greška u kucanju – ipak se računa.";
-        inp.disabled = true; keys.remove(); say(target); result(exact || loose || close, exact ? null : target, extra);
+        if (S.strict && !exact) extra = "Režim ispita: računa se samo bez greške" + (loose ? " – proveri akcente (á, é, ő, ű …)." : ".");
+        inp.disabled = true; keys.remove(); say(target); result(S.strict ? exact : exact || loose || close, exact ? null : target, extra);
       }, true);
       inp.addEventListener("input", () => check.disabled = !inp.value.trim());
       inp.addEventListener("keydown", e => { if (e.key === "Enter" && !check.disabled) check.click(); });
@@ -1191,7 +1196,7 @@ function viewQuiz(m) {
           if (finished) return;
           if (s == null) { if (isTechErr(err)) { nb.hidden = false; } return; }
           tries++;
-          if (s >= PASS) { finished = true; result(true, null, "„" + t + "“"); }
+          if (s >= passMark()) { finished = true; result(true, null, "„" + t + "“"); }
           else if (tries >= 3) { finished = true; result(false, t); }
         }));
       if (!hide) setTimeout(() => say(t), 80);
@@ -1290,7 +1295,7 @@ function homeCard() {
     h("div", { class: "row" }, h("button", { class: "pill", onclick: () => homeInstall() }, ico("addhome", 18), IS_ANDROID && installEvt ? "Instaliraj sada" : "Kako se radi")));
 }
 function pushCard() {
-  if (NATIVE || !BETA_URL || !S.code) return null;
+  if (NATIVE || !BETA_URL || !S.code || !PUSH_OK) return null;
   const card = h("div", { class: "card" }, h("b", null, "Dnevni podsetnik u 18 časova"));
   if (pushNeedsHome()) {
     card.append(h("p", { class: "small" }, "Na iPhone-u to radi samo ako je aplikacija na početnom ekranu. Tvoj napredak se pritom prenosi."),
